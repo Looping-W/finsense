@@ -4,26 +4,27 @@ import os
 import sys
 from pathlib import Path
 
-from dotenv import load_dotenv
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-load_dotenv(ROOT / ".env")
 
-from finsense_api import create_app
-from finsense_api.auth.passwords import hash_password
-from finsense_api.auth.validators import validate_password, validate_username
+from werkzeug.security import generate_password_hash
+
+from finsense_api.accounts import validate_password, validate_username
+from finsense_api.config import ENV_FILE, load_config
+from finsense_api.db import create_database_engine
 from finsense_api.errors import ApiError
-from finsense_api.extensions import db
 from finsense_api.models import User
 
 
 def main() -> None:
-    if not (ROOT / ".env").exists():
-        raise SystemExit("还没有 api/.env。请先复制 api/.env.example，并运行 flask db upgrade。")
+    if not ENV_FILE.exists():
+        raise SystemExit("还没有 api/.env。请先复制 api/.env.example，并运行 Alembic 迁移。")
 
+    config = load_config()
     reset = "--reset-password" in sys.argv
     try:
         username = validate_username(os.getenv("ADMIN_USERNAME", "admin"))
@@ -34,38 +35,38 @@ def main() -> None:
     except ApiError as exc:
         raise SystemExit(exc.message) from exc
 
-    app = create_app()
-    with app.app_context():
+    with Session(create_database_engine(config)) as session:
         try:
-            existing = db.session.scalar(select(User).where(User.username == username))
-        except SQLAlchemyError as exc:
-            raise SystemExit(f"数据表还没准备好。请运行 flask db upgrade。\n{exc}") from exc
-
-        if existing is None:
-            db.session.add(
-                User(
-                    username=username,
-                    password_hash=hash_password(password),
-                    role="admin",
-                    status="active",
+            existing = session.scalar(select(User).where(User.username == username))
+            if existing is None:
+                session.add(
+                    User(
+                        username=username,
+                        password_hash=generate_password_hash(password),
+                        role="admin",
+                        status="active",
+                    )
                 )
-            )
-            db.session.commit()
-            print(f"已创建管理员 {username}。")
-            return
+                session.commit()
+                print(f"已创建管理员 {username}。")
+                return
 
-        if existing.role != "admin":
-            existing.role = "admin"
-            db.session.commit()
-            print(f"用户 {username} 已设为管理员。")
+            promoted = existing.role != "admin"
+            if promoted:
+                existing.role = "admin"
+            if reset:
+                existing.password_hash = generate_password_hash(password)
+            if promoted or reset:
+                session.commit()
+        except SQLAlchemyError as exc:
+            raise SystemExit("无法写入管理员。请检查 MySQL 连接和 Alembic 迁移状态。") from exc
 
-        if not reset:
-            print(f"管理员 {username} 已存在，未修改密码。")
-            return
-
-        existing.password_hash = hash_password(password)
-        db.session.commit()
+    if promoted:
+        print(f"用户 {username} 已设为管理员。")
+    if reset:
         print(f"已重置管理员 {username} 的密码。")
+    else:
+        print(f"管理员 {username} 已存在，未修改密码。")
 
 
 if __name__ == "__main__":

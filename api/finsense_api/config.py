@@ -1,6 +1,11 @@
 import os
 from dataclasses import dataclass
-from urllib.parse import quote_plus
+from pathlib import Path
+
+from dotenv import load_dotenv
+from sqlalchemy import URL
+
+ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 
 
 @dataclass(frozen=True)
@@ -13,10 +18,10 @@ class Config:
     jwt_secret: str
     jwt_expires_days: int
     cors_origins: list[str]
-    flask_port: int
 
 
 def load_config() -> Config:
+    load_dotenv(ENV_FILE)
     origins = [
         item.strip()
         for item in os.getenv(
@@ -33,14 +38,16 @@ def load_config() -> Config:
         jwt_secret=os.getenv("JWT_SECRET", ""),
         jwt_expires_days=int(os.getenv("JWT_EXPIRES_DAYS", "7")),
         cors_origins=origins,
-        flask_port=int(os.getenv("FLASK_PORT", "5000")),
     )
 
 
-def sqlalchemy_database_uri(config: Config) -> str:
-    user = quote_plus(config.mysql_user)
-    password = quote_plus(config.mysql_password)
-    return (
-        f"mysql+pymysql://{user}:{password}@{config.mysql_host}:{config.mysql_port}/"
-        f"{config.mysql_database}?charset=utf8mb4"
+def sqlalchemy_database_url(config: Config) -> URL:
+    return URL.create(
+        "mysql+pymysql",
+        username=config.mysql_user,
+        password=config.mysql_password,
+        host=config.mysql_host,
+        port=config.mysql_port,
+        database=config.mysql_database,
+        query={"charset": "utf8mb4"},
     )

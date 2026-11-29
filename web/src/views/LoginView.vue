@@ -35,29 +35,16 @@ async function onSubmit() {
 </script>
 
 <template>
-  <AuthFrame>
-    <h1>登录</h1>
-    <p class="lede">登录后只能查看和记录自己的账。</p>
-    <form @submit.prevent="onSubmit">
-      <label class="field">
-        <span>用户名</span>
-        <input v-model="username" name="username" autocomplete="username" required />
-      </label>
-      <label class="field">
-        <span>密码</span>
-        <input
-          v-model="password"
-          name="password"
-          type="password"
-          autocomplete="current-password"
-          required
-        />
-      </label>
-      <p class="form-error" role="alert">{{ error }}</p>
-      <button class="button" type="submit" :disabled="pending">
-        {{ pending ? "正在登录" : "登录" }}
-      </button>
-    </form>
-    <p class="switch">没有账号，<router-link to="/register">去注册</router-link></p>
+  <AuthFrame
+    v-model:username="username"
+    v-model:password="password"
+    title="登录"
+    description="登录后只能查看和记录自己的账。"
+    password-autocomplete="current-password"
+    :error="error"
+    :pending="pending"
+    @submit="onSubmit"
+  >
+    <template #links>没有账号，<router-link to="/register">去注册</router-link></template>
   </AuthFrame>
 </template>

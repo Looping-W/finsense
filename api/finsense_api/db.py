@@ -1,35 +1,20 @@
-import logging
+from collections.abc import Iterator
+from typing import Annotated
 
-from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from fastapi import Depends, Request
+from sqlalchemy import Engine, create_engine
+from sqlalchemy.orm import Session
 
-from finsense_api.errors import ApiError
-from finsense_api.extensions import db
-
-logger = logging.getLogger(__name__)
-
-DB_NOT_READY = "数据表还没准备好。请先运行 python scripts/init_db.py，再运行 flask db upgrade。"
+from finsense_api.config import Config, sqlalchemy_database_url
 
 
-def database_status() -> str:
-    try:
-        db.session.execute(text("SELECT 1"))
-        return "ok"
-    except SQLAlchemyError as exc:
-        db.session.rollback()
-        logger.warning("database unavailable: %s", exc)
-        return "unavailable"
+def create_database_engine(config: Config) -> Engine:
+    return create_engine(sqlalchemy_database_url(config), pool_pre_ping=True, hide_parameters=True)
 
 
-def commit_session() -> None:
-    try:
-        db.session.commit()
-    except SQLAlchemyError:
-        db.session.rollback()
-        raise
+def get_session(request: Request) -> Iterator[Session]:
+    with request.app.state.sessions() as session:
+        yield session
 
 
-def raise_db_unavailable(exc: SQLAlchemyError) -> None:
-    db.session.rollback()
-    logger.warning("database query failed: %s", exc)
-    raise ApiError(503, DB_NOT_READY) from exc
+SessionDep = Annotated[Session, Depends(get_session)]

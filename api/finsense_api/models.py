@@ -8,12 +8,13 @@ from decimal import Decimal
 
 from sqlalchemy import CheckConstraint, Computed, ForeignKey, Index, UniqueConstraint, text
 from sqlalchemy.dialects import mysql
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from finsense_api.extensions import db
+class Base(DeclarativeBase):
+    pass
 
 
-class User(db.Model):
+class User(Base):
     __tablename__ = "users"
     __table_args__ = (UniqueConstraint("username", name="uk_users_username"),)
 
@@ -36,7 +37,7 @@ class User(db.Model):
     )
 
 
-class Category(db.Model):
+class Category(Base):
     __tablename__ = "categories"
     __table_args__ = (
         CheckConstraint(
@@ -56,7 +57,7 @@ class Category(db.Model):
     is_default: Mapped[int] = mapped_column(mysql.TINYINT(1), default=0, server_default=text("0"))
 
 
-class Transaction(db.Model):
+class Transaction(Base):
     __tablename__ = "transactions"
     __table_args__ = (
         CheckConstraint("amount > 0", name="chk_transactions_amount"),
@@ -82,7 +83,7 @@ class Transaction(db.Model):
     )
 
 
-class Budget(db.Model):
+class Budget(Base):
     __tablename__ = "budgets"
     __table_args__ = (
         UniqueConstraint("user_id", "month", "category_key", name="uk_budgets_scope"),
@@ -108,7 +109,7 @@ class Budget(db.Model):
     )
 
 
-class AiCall(db.Model):
+class AiCall(Base):
     __tablename__ = "ai_calls"
     __table_args__ = (
         Index("idx_ai_calls_user_feature", "user_id", "feature_type", "created_at"),

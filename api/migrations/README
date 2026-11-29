@@ -1,1 +1,4 @@
-Single-database configuration for Flask.
+Alembic migrations for the finsense MySQL database. Run from api/:
+
+    python -m alembic -c migrations/alembic.ini current
+    python -m alembic -c migrations/alembic.ini upgrade head

@@ -1,20 +1,18 @@
-"""创建 finsense 数据库。表由 Flask-Migrate 建立。"""
+"""创建 finsense 数据库。表由 Alembic 建立。"""
 
 import sys
 from pathlib import Path
 
 import pymysql
-from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-load_dotenv(ROOT / ".env")
 
-from finsense_api.config import load_config
+from finsense_api.config import ENV_FILE, load_config
 
 
 def main() -> None:
-    if not (ROOT / ".env").exists():
+    if not ENV_FILE.exists():
         raise SystemExit("还没有 api/.env。请先复制 api/.env.example 为 api/.env，并填入 MySQL 账号。")
 
     config = load_config()
@@ -46,8 +44,8 @@ def main() -> None:
         conn.close()
 
     print("数据库 finsense 已就绪。")
-    print("下一步：flask db upgrade，然后 python scripts/seed_admin.py。")
-    print("如果五张表已经存在，改为 flask db stamp head，不要重复建表。")
+    print("下一步：python -m alembic -c migrations/alembic.ini upgrade head。")
+    print("已有旧表却没有迁移记录时，请先按照 README 核对基线。")
 
 
 if __name__ == "__main__":

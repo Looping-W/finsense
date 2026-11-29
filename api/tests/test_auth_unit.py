@@ -4,17 +4,15 @@ from types import SimpleNamespace
 import jwt
 import pytest
 
-from finsense_api.auth.passwords import hash_password, verify_password
-from finsense_api.auth.routes import REGISTERED_ROLE, public_user
-from finsense_api.auth.tokens import decode_token, issue_token
-from finsense_api.auth.validators import parse_credentials
+from werkzeug.security import check_password_hash, generate_password_hash
+from finsense_api.accounts import REGISTERED_ROLE, PublicUser, decode_token, issue_token, parse_credentials
 from finsense_api.errors import ApiError
 
 
 def test_password_roundtrip():
-    hashed = hash_password("ledger-pass")
-    assert verify_password(hashed, "ledger-pass")
-    assert not verify_password(hashed, "other-pass")
+    hashed = generate_password_hash("ledger-pass")
+    assert check_password_hash(hashed, "ledger-pass")
+    assert not check_password_hash(hashed, "other-pass")
 
 
 def test_token_roundtrip():
@@ -51,7 +49,7 @@ def test_register_role_is_fixed_user():
 
 
 def test_public_user_hides_password():
-    shown = public_user(
+    shown = PublicUser.model_validate(
         SimpleNamespace(
             id=1,
             username="lucia",
@@ -59,7 +57,7 @@ def test_public_user_hides_password():
             status="active",
             password_hash="secret",
         )
-    )
+    ).model_dump()
     assert shown == {"id": 1, "username": "lucia", "role": "user", "status": "active"}
 
 
