@@ -11,10 +11,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 from starlette.exceptions import HTTPException
 
-from finsense_api.accounts import router
+from finsense_api.accounts import router as auth_router
+from finsense_api.categories import router as categories_router
 from finsense_api.config import load_config
 from finsense_api.db import SessionDep, create_database_engine
 from finsense_api.errors import ApiError
+from finsense_api.transactions import router as transactions_router
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +44,10 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(ApiError)
     async def api_error(_: Request, exc: ApiError) -> JSONResponse:
-        return JSONResponse({"error": exc.message}, status_code=exc.status)
+        body = {"error": exc.message}
+        if exc.code is not None:
+            body["code"] = exc.code
+        return JSONResponse(body, status_code=exc.status)
 
     @app.exception_handler(RequestValidationError)
     @app.exception_handler(HTTPException)
@@ -68,7 +73,9 @@ def create_app() -> FastAPI:
             return {"status": "ok", "database": "unavailable"}
         return {"status": "ok", "database": "ok"}
 
-    app.include_router(router)
+    app.include_router(auth_router)
+    app.include_router(categories_router)
+    app.include_router(transactions_router)
     return app
 
 

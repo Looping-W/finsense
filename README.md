@@ -4,7 +4,7 @@ finsense 是一个面向大学生的个人收支管理系统。
 
 后端负责计算收支统计、异常和预测。计划中的 AI 功能基于这些结果生成解释，页面同时展示结论和数据依据。模型调用失败时，基础记账、预算和统计仍可使用。
 
-目前已实现注册、登录、退出、JWT 鉴权和数据库迁移。收支、分类、预算、统计仪表盘、AI 分析和管理后台将在后续阶段实现。
+目前已实现注册、登录、退出、JWT 鉴权、收支记录和分类管理。预算、统计仪表盘、AI 分析和管理后台将在后续阶段实现。
 
 ## 技术栈
 
@@ -46,6 +46,8 @@ python -m alembic -c migrations/alembic.ini upgrade head
 
 `init_db.py` 只创建数据库，五张业务表由 Alembic 建立。已有迁移记录的库可以直接运行 `upgrade head`。旧库已有五张表但缺少版本记录时，先核对表结构与迁移 `b7e4c1a09d32` 一致，再运行 `python -m alembic -c migrations/alembic.ini stamp b7e4c1a09d32` 记录基线。
 
+分类和收支页面依赖迁移 `c52ad140d8f6`。已有库启动前也需要运行上面的 `upgrade head`，由迁移初始化九个默认分类。若报告历史分类重名，按报告中的分类 ID 核对旧数据后再继续升级。
+
 普通用户可在页面注册。需要管理员账号时，在 `.env` 填好 `ADMIN_USERNAME`、`ADMIN_PASSWORD`，再执行 `python scripts/seed_admin.py`。
 
 ```powershell
@@ -72,3 +74,11 @@ npm run dev
 ## 验证命令
 
 在 `api/` 激活虚拟环境后运行 `python -m pytest`。在 `web/` 运行 `npm run build`。
+
+验证迁移、分类引用外键和并发事务时，在 `api/` 运行以下命令。测试连接本机 MySQL，创建并清理随机命名的测试库，账号需有创建测试库的权限。
+
+```powershell
+$env:FINSENSE_TEST_MYSQL = '1'
+python -m pytest
+Remove-Item Env:FINSENSE_TEST_MYSQL
+```

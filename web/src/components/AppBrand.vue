@@ -1,6 +1,10 @@
+<script setup>
+defineProps({ textOnly: Boolean });
+</script>
+
 <template>
   <p class="brand">
-    <span class="brand-mark" aria-hidden="true"></span>
+    <span v-if="!textOnly" class="brand-mark" aria-hidden="true"></span>
     finsense
   </p>
 </template>

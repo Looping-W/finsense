@@ -40,6 +40,7 @@ class User(Base):
 class Category(Base):
     __tablename__ = "categories"
     __table_args__ = (
+        UniqueConstraint("owner_key", "type", "name", name="uk_categories_owner_type_name"),
         CheckConstraint(
             "(is_default = 1 AND user_id IS NULL) OR (is_default = 0 AND user_id IS NOT NULL)",
             name="chk_categories_owner",
@@ -55,6 +56,11 @@ class Category(Base):
         ForeignKey("users.id", name="fk_categories_user"),
     )
     is_default: Mapped[int] = mapped_column(mysql.TINYINT(1), default=0, server_default=text("0"))
+    owner_key: Mapped[int] = mapped_column(
+        mysql.BIGINT(unsigned=True),
+        Computed("IFNULL(user_id, 0)", persisted=True),
+        nullable=True,
+    )
 
 
 class Transaction(Base):

@@ -116,6 +116,15 @@ def current_user(
 CurrentUser = Annotated[User, Depends(current_user)]
 
 
+def ordinary_user(user: CurrentUser) -> User:
+    if user.role != "user":
+        raise ApiError(403, "仅普通用户可操作个人账目和分类", "ROLE_FORBIDDEN")
+    return user
+
+
+OrdinaryUser = Annotated[User, Depends(ordinary_user)]
+
+
 @router.post("/register", status_code=201)
 def register(credentials: Credentials, session: SessionDep) -> PublicUser:
     user = User(

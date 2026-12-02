@@ -2,7 +2,6 @@ import { createRouter, createWebHistory } from "vue-router";
 
 import { useAuthStore } from "../stores/auth";
 import AdminPlaceholder from "../views/admin/AdminPlaceholder.vue";
-import HomeView from "../views/HomeView.vue";
 import LoginView from "../views/LoginView.vue";
 import RegisterView from "../views/RegisterView.vue";
 
@@ -11,7 +10,19 @@ const router = createRouter({
   routes: [
     { path: "/login", name: "login", component: LoginView, meta: { title: "登录" } },
     { path: "/register", name: "register", component: RegisterView, meta: { title: "注册" } },
-    { path: "/", name: "home", component: HomeView, meta: { title: "首页", requiresAuth: true } },
+    { path: "/", name: "home", redirect: { name: "transactions" } },
+    {
+      path: "/transactions",
+      name: "transactions",
+      component: () => import("../views/TransactionsView.vue"),
+      meta: { title: "收支记录", requiresAuth: true, requiresLedger: true },
+    },
+    {
+      path: "/categories",
+      name: "categories",
+      component: () => import("../views/CategoriesView.vue"),
+      meta: { title: "分类管理", requiresAuth: true, requiresLedger: true },
+    },
     {
       path: "/admin",
       name: "admin",
@@ -29,6 +40,9 @@ router.beforeEach(async (to) => {
   }
   if (to.meta.requiresAdmin && auth.user?.role !== "admin") {
     return { name: "home" };
+  }
+  if (to.meta.requiresLedger && auth.user?.role !== "user") {
+    return { name: "admin" };
   }
   if ((to.name === "login" || to.name === "register") && auth.isLoggedIn) {
     return { name: "home" };
