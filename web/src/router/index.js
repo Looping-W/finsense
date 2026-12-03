@@ -10,7 +10,12 @@ const router = createRouter({
   routes: [
     { path: "/login", name: "login", component: LoginView, meta: { title: "登录" } },
     { path: "/register", name: "register", component: RegisterView, meta: { title: "注册" } },
-    { path: "/", name: "home", redirect: { name: "transactions" } },
+    {
+      path: "/",
+      name: "home",
+      component: () => import("../views/DashboardView.vue"),
+      meta: { title: "首页仪表盘", requiresAuth: true, requiresLedger: true },
+    },
     {
       path: "/transactions",
       name: "transactions",

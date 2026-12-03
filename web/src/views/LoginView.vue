@@ -21,11 +21,10 @@ async function onSubmit() {
   try {
     await auth.login(username.value, password.value);
     const redirect = route.query.redirect;
-    if (typeof redirect === "string" && redirect.startsWith("/") && !redirect.startsWith("//")) {
-      router.push(redirect);
-    } else {
-      router.push({ name: "home" });
-    }
+    const target = typeof redirect === "string" && /^\/(?![/\\])/.test(redirect)
+      ? router.resolve(redirect)
+      : null;
+    router.push(target?.meta.requiresAuth ? target.fullPath : { name: "home" });
   } catch (err) {
     error.value = errorMessage(err, "登录失败，请稍后再试");
   } finally {

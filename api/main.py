@@ -17,6 +17,7 @@ from finsense_api.categories import router as categories_router
 from finsense_api.config import load_config
 from finsense_api.db import SessionDep, create_database_engine
 from finsense_api.errors import ApiError
+from finsense_api.stats import router as stats_router
 from finsense_api.transactions import router as transactions_router
 
 logger = logging.getLogger(__name__)
@@ -77,6 +78,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router)
     app.include_router(budgets_router)
     app.include_router(categories_router)
+    app.include_router(stats_router)
     app.include_router(transactions_router)
     return app
 

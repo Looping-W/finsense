@@ -15,6 +15,7 @@ const auth = useAuthStore();
 const router = useRouter();
 
 const ledgerLinks = [
+  { name: "home", text: "首页" },
   { name: "transactions", text: "收支记录" },
   { name: "categories", text: "分类管理" },
   { name: "budgets", text: "预算管理" },
@@ -269,6 +270,9 @@ h1 {
   .ledger-navigation {
     grid-column: 1 / -1;
     grid-row: 2;
+    flex-wrap: wrap;
+    column-gap: 16px;
+    row-gap: 0;
   }
 
   .ledger-main {

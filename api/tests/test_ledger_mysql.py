@@ -55,6 +55,31 @@ def expense(category_id):
 BUDGET_MONTH = "/budgets?month=2024-02"
 
 
+def test_dashboard_groups_history_across_years_in_mysql(mysql_ledger):
+    _, request, _ = mysql_ledger
+    category = add_category(request)
+    other_category = add_category(lambda method, path, **kwargs: request(method, path, user=8, **kwargs), "另一位用户")
+    for user, category_id, day, amount in [
+        (7, category, "2023-12-31", "40"),
+        (7, category, "2024-01-01", "80"),
+        (7, category, "2024-02-01", "90"),
+        (8, other_category, "2023-12-31", "200"),
+        (8, other_category, "2024-02-29", "500"),
+    ]:
+        entry = {**expense(category_id), "trade_date": day, "amount": amount}
+        assert request("POST", "/transactions", user=user, json=entry).status_code == 201
+
+    response = request("GET", "/stats/month?month=2024-02")
+
+    assert response.status_code == 200
+    stats = response.json()
+    assert [(point["month"], point["expense"]) for point in stats["trend"][-3:]] == [
+        ("2023-12", "40.00"), ("2024-01", "80.00"), ("2024-02", "90.00"),
+    ]
+    assert stats["mom"] == {"expense_change": "10.00", "expense_change_pct": "12.50"}
+    assert request("GET", "/stats/month?month=2024-02", user=8).json()["expense"] == "500.00"
+
+
 def save_budget(request, version, total, categories=(), *, user=7):
     return request("PUT", BUDGET_MONTH, user=user, json={
         "version": version, "total": total,

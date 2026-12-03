@@ -1,37 +1,28 @@
 import hashlib
 import json
-import re
 from datetime import date
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated
 
-from fastapi import APIRouter, Query
-from pydantic import BaseModel, BeforeValidator, ConfigDict, StringConstraints, WithJsonSchema
+from fastapi import APIRouter
+from pydantic import BaseModel, ConfigDict, StringConstraints
 from sqlalchemy import and_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from finsense_api.accounts import OrdinaryUser
+from finsense_api.budget_balance import BudgetStatus, budget_balance
 from finsense_api.categories import category_not_found, category_visibility, visible_category
 from finsense_api.db import SessionDep, matches_mysql_constraint
 from finsense_api.errors import ApiError
 from finsense_api.models import Budget, Category, User
 from finsense_api.monthly_spending import get_month_expense_totals
-from finsense_api.transactions import Amount, CategoryId, parse_date
+from finsense_api.months import Month
+from finsense_api.transactions import Amount, CategoryId
 
 
 router = APIRouter(prefix="/api/budgets", tags=["budgets"])
 BudgetAmounts = dict[int | None, Decimal]
-BudgetStatus = Literal["unset", "within_budget", "exhausted", "overspent"]
-
-
-def parse_month(value: object) -> date:
-    if not isinstance(value, str) or re.fullmatch(r"[0-9]{4}-[0-9]{2}", value) is None:
-        raise ValueError("invalid month format")
-    return parse_date(f"{value}-01")
-
-
-Month = Annotated[date, BeforeValidator(parse_month), WithJsonSchema({"type": "string", "example": "2026-11"}), Query()]
 
 
 class BudgetExecution(BaseModel):
@@ -93,16 +84,13 @@ def budget_version(amounts: BudgetAmounts) -> str:
 
 
 def budget_execution(amount: Decimal | None, used: Decimal) -> BudgetExecution:
-    if amount is None:
-        return BudgetExecution(amount=None, used=format(used, ".2f"), remaining=None, status="unset")
-    remaining = amount - used
-    status: BudgetStatus = "within_budget"
-    if remaining < 0:
-        status = "overspent"
-    elif remaining == 0:
-        status = "exhausted"
-    return BudgetExecution(amount=format(amount, ".2f"), used=format(used, ".2f"),
-                           remaining=format(remaining, ".2f"), status=status)
+    remaining, status = budget_balance(amount, used)
+    return BudgetExecution(
+        amount=None if amount is None else format(amount, ".2f"),
+        used=format(used, ".2f"),
+        remaining=None if remaining is None else format(remaining, ".2f"),
+        status=status,
+    )
 
 
 def month_budgets_response(session: Session, user_id: int, month: date,
