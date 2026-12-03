@@ -1,7 +1,7 @@
 import { http } from "./http";
 
-export async function getCategories() {
-  const { data } = await http.get("/categories");
+export async function getCategories(config) {
+  const { data } = await http.get("/categories", config);
   return data;
 }
 

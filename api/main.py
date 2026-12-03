@@ -12,6 +12,7 @@ from sqlalchemy.orm import sessionmaker
 from starlette.exceptions import HTTPException
 
 from finsense_api.accounts import router as auth_router
+from finsense_api.budgets import router as budgets_router
 from finsense_api.categories import router as categories_router
 from finsense_api.config import load_config
 from finsense_api.db import SessionDep, create_database_engine
@@ -74,6 +75,7 @@ def create_app() -> FastAPI:
         return {"status": "ok", "database": "ok"}
 
     app.include_router(auth_router)
+    app.include_router(budgets_router)
     app.include_router(categories_router)
     app.include_router(transactions_router)
     return app

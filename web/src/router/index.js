@@ -24,6 +24,12 @@ const router = createRouter({
       meta: { title: "分类管理", requiresAuth: true, requiresLedger: true },
     },
     {
+      path: "/budgets",
+      name: "budgets",
+      component: () => import("../views/BudgetsView.vue"),
+      meta: { title: "预算管理", requiresAuth: true, requiresLedger: true },
+    },
+    {
       path: "/admin",
       name: "admin",
       component: AdminPlaceholder,

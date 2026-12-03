@@ -1,12 +1,10 @@
 import { defineStore } from "pinia";
 
-import { http } from "../api/http";
-
-const TOKEN_KEY = "finsense_token";
+import { AUTH_TOKEN_KEY, http } from "../api/http";
 
 export const useAuthStore = defineStore("auth", {
   state: () => ({
-    token: localStorage.getItem(TOKEN_KEY) || "",
+    token: localStorage.getItem(AUTH_TOKEN_KEY) || "",
     user: null,
     ready: false,
   }),
@@ -34,7 +32,7 @@ export const useAuthStore = defineStore("auth", {
       this.token = data.access_token;
       this.user = data.user;
       this.ready = true;
-      localStorage.setItem(TOKEN_KEY, data.access_token);
+      localStorage.setItem(AUTH_TOKEN_KEY, data.access_token);
     },
     async register(username, password) {
       await http.post("/auth/register", { username, password });
@@ -51,7 +49,7 @@ export const useAuthStore = defineStore("auth", {
     clear() {
       this.token = "";
       this.user = null;
-      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(AUTH_TOKEN_KEY);
     },
   },
 });

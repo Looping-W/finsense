@@ -36,6 +36,14 @@ def ledger_api(monkeypatch, tmp_path):
                 trade_date DATE NOT NULL, note TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP
             )
         """)
+        db.exec_driver_sql("""
+            CREATE TABLE budgets (
+                id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, month CHAR(7) NOT NULL,
+                amount DECIMAL(12,2) NOT NULL CHECK (amount > 0), category_id INTEGER,
+                category_key INTEGER GENERATED ALWAYS AS (IFNULL(category_id, 0)) STORED,
+                UNIQUE (user_id, month, category_key)
+            )
+        """)
         db.execute(text("""INSERT INTO users (id, username, role, status) VALUES
             (1, 'ledger_a', 'user', 'active'), (2, 'ledger_b', 'user', 'active'),
             (3, 'ledger_admin', 'admin', 'active'), (4, 'ledger_disabled', 'user', 'disabled')

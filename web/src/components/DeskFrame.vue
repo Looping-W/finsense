@@ -17,6 +17,7 @@ const router = useRouter();
 const ledgerLinks = [
   { name: "transactions", text: "收支记录" },
   { name: "categories", text: "分类管理" },
+  { name: "budgets", text: "预算管理" },
 ];
 
 const ledgerTokens = {
@@ -237,7 +238,7 @@ h1 {
 }
 
 .ledger :deep(.ledger-dialog) {
-  width: min(calc(100vw - 32px), 480px);
+  width: min(calc(100vw - 32px), var(--ledger-dialog-width, 480px));
   max-height: calc(100dvh - 32px);
   border: 1px solid var(--ledger-rule);
   box-shadow: 0 8px 24px rgb(36 40 45 / 10%);

@@ -5,6 +5,7 @@ import pytest
 from alembic import command
 from fastapi.testclient import TestClient
 from sqlalchemy import event, text
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 import main
 from finsense_api.accounts import issue_token
@@ -49,6 +50,204 @@ def add_category(request, name="午饭", kind="expense"):
 
 def expense(category_id):
     return {"type": "expense", "category_id": category_id, "amount": "18.50", "trade_date": "2024-02-29"}
+
+
+BUDGET_MONTH = "/budgets?month=2024-02"
+
+
+def save_budget(request, version, total, categories=(), *, user=7):
+    return request("PUT", BUDGET_MONTH, user=user, json={
+        "version": version, "total": total,
+        "categories": [{"category_id": category, "amount": amount} for category, amount in categories],
+    })
+
+
+def test_budget_first_saves_with_the_same_version_cannot_overwrite_each_other(mysql_ledger):
+    engine, request, _ = mysql_ledger
+    first_category = add_category(request)
+    second_category = add_category(request, "交通分配")
+    version = request("GET", BUDGET_MONTH).json()["version"]
+    first_has_written, second_is_locking, release_first = Event(), Event(), Event()
+
+    @event.listens_for(engine, "after_cursor_execute")
+    def pause_first_budget_write(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith("INSERT INTO budgets") and not first_has_written.is_set():
+            first_has_written.set()
+            assert release_first.wait(WAIT)
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def observe_second_lock(conn, cursor, statement, parameters, context, executemany):
+        if "FOR UPDATE" in statement and "FROM users" in statement and first_has_written.is_set():
+            second_is_locking.set()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(save_budget, request, version, "150", [(first_category, "100")])
+        try:
+            assert first_has_written.wait(WAIT)
+            second = pool.submit(save_budget, request, version, "300", [(second_category, "120")])
+            assert second_is_locking.wait(WAIT)
+            assert request("GET", BUDGET_MONTH).json()["version"] == version
+        finally:
+            release_first.set()
+        saved = first.result(WAIT)
+        rejected = second.result(WAIT)
+
+    assert saved.status_code == 200
+    assert rejected.status_code == 409
+    assert rejected.json()["code"] == "BUDGET_VERSION_CONFLICT"
+    assert request("GET", BUDGET_MONTH).json() == saved.json()
+    assert request("GET", BUDGET_MONTH, user=8).json()["version"] == version
+
+
+def test_budget_rollback_preserves_original_rows_after_flush(mysql_ledger):
+    engine, request, _ = mysql_ledger
+    old_category = add_category(request)
+    new_category = add_category(request, "交通预算")
+    version = request("GET", BUDGET_MONTH).json()["version"]
+    initial = save_budget(request, version, "150", [(old_category, "40")]).json()
+    failure_triggered = Event()
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def fail_spending_read(conn, cursor, statement, parameters, context, executemany):
+        if not failure_triggered.is_set() and "sum(transactions.amount)" in statement.lower():
+            failure_triggered.set()
+            data = conn.execute(text("SELECT category_id, amount FROM budgets WHERE user_id = 7")).all()
+            assert {(row[0], str(row[1])) for row in data} == {(None, "200.00"), (new_category, "30.00")}
+            raise OperationalError(statement, parameters, RuntimeError("forced failure after flush"))
+
+    failed = save_budget(request, initial["version"], "200", [(new_category, "30")])
+
+    assert failure_triggered.is_set()
+    assert failed.status_code == 503
+    assert request("GET", BUDGET_MONTH).json() == initial
+
+
+def test_different_users_can_save_their_first_budget_concurrently(mysql_ledger):
+    engine, request, _ = mysql_ledger
+    shared = next(row["id"] for row in request("GET", "/categories").json()["items"] if row["type"] == "expense")
+    version = request("GET", BUDGET_MONTH).json()["version"]
+    both_read = Barrier(2)
+
+    @event.listens_for(engine, "after_cursor_execute")
+    def synchronize_reads(conn, cursor, statement, parameters, context, executemany):
+        if "FROM budgets LEFT OUTER JOIN categories" in statement:
+            both_read.wait(WAIT)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(save_budget, request, version, "80", [(shared, "20")])
+        second = pool.submit(save_budget, request, version, "100", [(shared, "30")], user=8)
+        responses = [first.result(WAIT), second.result(WAIT)]
+
+    assert [response.status_code for response in responses] == [200, 200]
+    assert [response.json()["categories"][0]["amount"] for response in responses] == ["20.00", "30.00"]
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM budgets WHERE category_id = :id"), {"id": shared}).scalar() == 2
+
+
+def test_budget_category_deleted_after_version_read_makes_the_whole_save_fail(mysql_ledger):
+    engine, request, _ = mysql_ledger
+    category = add_category(request)
+    version = request("GET", BUDGET_MONTH).json()["version"]
+    before_category_read, release_save = Event(), Event()
+
+    @event.listens_for(engine, "after_cursor_execute")
+    def pause_after_budget_read(conn, cursor, statement, parameters, context, executemany):
+        if "FROM budgets" in statement and not before_category_read.is_set():
+            before_category_read.set()
+            assert release_save.wait(WAIT)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        saving = pool.submit(save_budget, request, version, "80", [(category, "20")])
+        try:
+            assert before_category_read.wait(WAIT)
+            assert request("DELETE", f"/categories/{category}").status_code == 204
+        finally:
+            release_save.set()
+        failed = saving.result(WAIT)
+
+    assert failed.status_code == 404
+    assert failed.json()["code"] == "CATEGORY_NOT_FOUND"
+    assert request("GET", BUDGET_MONTH).json()["version"] == version
+
+
+def test_budget_commit_protects_category_from_concurrent_delete(mysql_ledger):
+    engine, request, _ = mysql_ledger
+    category = add_category(request)
+    version = request("GET", BUDGET_MONTH).json()["version"]
+    budget_written, delete_locking, release_save = Event(), Event(), Event()
+
+    @event.listens_for(engine, "after_cursor_execute")
+    def pause_after_write(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith("INSERT INTO budgets") and not budget_written.is_set():
+            budget_written.set()
+            assert release_save.wait(WAIT)
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def observe_delete_lock(conn, cursor, statement, parameters, context, executemany):
+        if "FROM categories" in statement and "FOR UPDATE" in statement:
+            delete_locking.set()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        saving = pool.submit(save_budget, request, version, "80", [(category, "20")])
+        try:
+            assert budget_written.wait(WAIT)
+            deleting = pool.submit(request, "DELETE", f"/categories/{category}")
+            assert delete_locking.wait(WAIT)
+        finally:
+            release_save.set()
+        saved = saving.result(WAIT)
+        deleted = deleting.result(WAIT)
+
+    assert saved.status_code == 200
+    assert deleted.status_code == 409
+    assert deleted.json()["code"] == "CATEGORY_IN_USE"
+    assert request("GET", BUDGET_MONTH).json() == saved.json()
+
+
+@pytest.mark.parametrize("new_role,new_status,expected", [
+    ("admin", "active", 403), ("user", "disabled", 401),
+])
+def test_budget_write_rechecks_account_changed_after_authentication(mysql_ledger, new_role, new_status, expected):
+    engine, request, _ = mysql_ledger
+    version = request("GET", BUDGET_MONTH).json()["version"]
+    authenticated, release_save = Event(), Event()
+
+    @event.listens_for(engine, "after_cursor_execute")
+    def pause_after_auth_read(conn, cursor, statement, parameters, context, executemany):
+        if "FROM users" in statement and "FOR UPDATE" not in statement and not authenticated.is_set():
+            authenticated.set()
+            assert release_save.wait(WAIT)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        saving = pool.submit(save_budget, request, version, "80")
+        try:
+            assert authenticated.wait(WAIT)
+            with engine.begin() as conn:
+                conn.execute(text("UPDATE users SET role = :role, status = :status WHERE id = 7"),
+                             {"role": new_role, "status": new_status})
+        finally:
+            release_save.set()
+        response = saving.result(WAIT)
+
+    assert response.status_code == expected
+    with engine.connect() as conn:
+        assert conn.scalar(text("SELECT COUNT(*) FROM budgets WHERE user_id = 7")) == 0
+
+
+@pytest.mark.parametrize("category_id", [None, 1])
+def test_budget_unique_key_rejects_duplicate_scope_in_mysql(mysql_ledger, category_id):
+    engine, request, _ = mysql_ledger
+    if category_id is not None:
+        category_id = add_category(request)
+    insert = text("INSERT INTO budgets (user_id, `month`, amount, category_id) VALUES (:user, :month, 20, :category)")
+    original = {"user": 7, "month": "2024-02", "category": category_id}
+    with engine.begin() as conn:
+        conn.execute(insert, original)
+        with pytest.raises(IntegrityError) as invalid:
+            conn.execute(insert, original)
+        assert invalid.value.orig.args[0] == 1062
+        assert "uk_budgets_scope" in str(invalid.value.orig)
+        conn.execute(insert, {**original, "user": 8} if category_id is None else {**original, "month": "2024-03"})
 
 
 @pytest.mark.parametrize("reference", ["transactions", "budgets"])
